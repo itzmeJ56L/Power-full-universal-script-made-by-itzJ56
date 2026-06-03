@@ -1,0 +1,437 @@
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local Workspace = game:GetService("Workspace")
+local LocalPlayer = Players.LocalPlayer
+local Camera = Workspace.CurrentCamera
+
+local Toggles = {
+    ["aim assist"] = false,
+    ["switch target"] = false,
+    highlights = false,
+    ["line esp"] = false,
+    Fly = false,
+    GhostFly = false, 
+    Noclip = false,
+    FlySpeed = false,
+    WalkSpeed = false,
+    AntiVoid = false
+}
+
+local Settings = {
+    NormalWalkSpeed = 16,
+    FastWalkSpeed = 100,
+    NormalFlySpeed = 50,
+    FastFlySpeed = 300,
+    GhostFlySpeed = 62 
+}
+
+-- Target Manual Overrides
+local TargetIndex = 1
+local ManualTargetOverride = nil
+
+local ScreenGui = Instance.new("ScreenGui")
+ScreenGui.Name = "TrainingAssistGui"
+ScreenGui.ResetOnSpawn = false
+ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+ScreenGui.Parent = LocalPlayer:WaitForChild("PlayerGui")
+
+local TracerContainer = Instance.new("Folder")
+TracerContainer.Name = "EspLines"
+TracerContainer.Parent = ScreenGui
+
+-- ==================== TOP RIGHT INDICATORS ====================
+local TopRightContainer = Instance.new("Frame")
+TopRightContainer.Name = "ActiveIndicators"
+TopRightContainer.Size = UDim2.new(0, 150, 0, 100)
+TopRightContainer.Position = UDim2.new(1, -160, 0, 10)
+TopRightContainer.BackgroundTransparency = 1
+TopRightContainer.Parent = ScreenGui
+
+local function CreateIndicator(text, order)
+    local lbl = Instance.new("TextLabel")
+    lbl.Size = UDim2.new(1, 0, 0, 25)
+    lbl.Position = UDim2.new(0, 0, 0, order * 25)
+    lbl.BackgroundTransparency = 1
+    lbl.Text = text
+    lbl.TextColor3 = Color3.fromRGB(238, 190, 45) 
+    lbl.TextSize = 20
+    lbl.Font = Enum.Font.SourceSansBold
+    lbl.TextXAlignment = Enum.TextXAlignment.Right
+    lbl.Visible = false
+    lbl.Parent = TopRightContainer
+    
+    local shadow = lbl:Clone()
+    shadow.TextColor3 = Color3.fromRGB(0, 0, 0)
+    shadow.Position = UDim2.new(0, 2, 0, 2)
+    shadow.ZIndex = lbl.ZIndex - 1
+    shadow.Parent = lbl
+    
+    return lbl
+end
+
+local ActiveIndicators = {
+    ["switch target"] = CreateIndicator("switch target", 0),
+    ["line esp"] = CreateIndicator("line esp", 1),
+    ["AntiVoid"] = CreateIndicator("antivoid", 2),
+    ["GhostFly"] = CreateIndicator("ghost fly", 3)
+}
+
+local function UpdateIndicator(key)
+    if ActiveIndicators[key] then
+        ActiveIndicators[key].Visible = Toggles[key]
+    end
+end
+
+-- ==================== DRAGGABLE TOGGLE BUTTON ====================
+local ToggleBtn = Instance.new("TextButton")
+ToggleBtn.Name = "ToggleMenuBtn"
+ToggleBtn.Size = UDim2.new(0, 75, 0, 28) 
+ToggleBtn.Position = UDim2.new(0.5, -37, 0, 15) 
+ToggleBtn.BackgroundColor3 = Color3.fromRGB(34, 34, 38)
+ToggleBtn.BorderSizePixel = 0
+ToggleBtn.Text = "TOGGLE"
+ToggleBtn.TextColor3 = Color3.fromRGB(238, 190, 45)
+ToggleBtn.TextSize = 12
+ToggleBtn.Font = Enum.Font.SourceSansBold
+ToggleBtn.Parent = ScreenGui
+
+local ToggleCorner = Instance.new("UICorner")
+ToggleCorner.CornerRadius = UDim.new(0, 6)
+ToggleCorner.Parent = ToggleBtn
+
+local ToggleDrag, TDragInput, TDragStart, TStartPos
+ToggleBtn.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+        ToggleDrag = true
+        TDragStart = input.Position
+        TStartPos = ToggleBtn.Position
+        input.Changed:Connect(function()
+            if input.UserInputState == Enum.UserInputState.End then ToggleDrag = false end
+        end)
+    end
+end)
+ToggleBtn.InputChanged:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then TDragInput = input end
+end)
+UserInputService.InputChanged:Connect(function(input)
+    if input == TDragInput and ToggleDrag then
+        local Delta = input.Position - TDragStart
+        ToggleBtn.Position = UDim2.new(TStartPos.X.Scale, TStartPos.X.Offset + Delta.X, TStartPos.Y.Scale, TStartPos.Y.Offset + Delta.Y)
+    end
+end)
+
+-- ==================== MAIN UI PANEL ====================
+local MainFrame = Instance.new("Frame")
+MainFrame.Name = "TrainingAssistPanel"
+MainFrame.Size = UDim2.new(0, 240, 0, 458) 
+MainFrame.Position = UDim2.new(0.5, -120, 0.2, 0)
+MainFrame.BackgroundColor3 = Color3.fromRGB(24, 24, 26)
+MainFrame.BorderSizePixel = 0
+MainFrame.Visible = false
+MainFrame.Active = true
+MainFrame.Parent = ScreenGui
+
+local MainCorner = Instance.new("UICorner")
+MainCorner.CornerRadius = UDim.new(0, 16)
+MainCorner.Parent = MainFrame
+
+local Title = Instance.new("TextLabel")
+Title.Size = UDim2.new(1, 0, 0, 45)
+Title.Text = "Training Assist"
+Title.TextColor3 = Color3.fromRGB(255, 255, 255)
+Title.TextSize = 18
+Title.Font = Enum.Font.SourceSansBold
+Title.BackgroundTransparency = 1
+Title.Parent = MainFrame
+
+local Dragging, DragInput, DragStart, StartPosition
+MainFrame.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+        Dragging = true
+        DragStart = input.Position
+        StartPosition = MainFrame.Position
+        input.Changed:Connect(function()
+            if input.UserInputState == Enum.UserInputState.End then Dragging = false end
+        end)
+    end
+end)
+MainFrame.InputChanged:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then DragInput = input end
+end)
+UserInputService.InputChanged:Connect(function(input)
+    if input == DragInput and Dragging then
+        local Delta = input.Position - DragStart
+        MainFrame.Position = UDim2.new(StartPosition.X.Scale, StartPosition.X.Offset + Delta.X, StartPosition.Y.Scale, StartPosition.Y.Offset + Delta.Y)
+    end
+end)
+
+local function ToggleUI()
+    MainFrame.Visible = not MainFrame.Visible
+end
+ToggleBtn.MouseButton1Click:Connect(ToggleUI)
+
+local MenuButtons = {}
+
+local function CreateMenuButton(displayText, stateKey, size, pos)
+    local Btn = Instance.new("TextButton")
+    Btn.Size = size
+    Btn.Position = pos
+    Btn.BackgroundColor3 = Color3.fromRGB(38, 38, 42)
+    Btn.BorderSizePixel = 0
+    Btn.Text = displayText .. (Toggles[stateKey] and " ON" or " OFF")
+    Btn.TextColor3 = Toggles[stateKey] and Color3.fromRGB(238, 190, 45) or Color3.fromRGB(150, 150, 150)
+    Btn.TextSize = 13
+    Btn.Font = Enum.Font.SourceSansSemibold
+    Btn.Parent = MainFrame
+    
+    local BtnCorner = Instance.new("UICorner")
+    BtnCorner.CornerRadius = UDim.new(0, 10)
+    BtnCorner.Parent = Btn
+    
+    Btn.MouseButton1Click:Connect(function()
+        Toggles[stateKey] = not Toggles[stateKey]
+        Btn.Text = displayText .. (Toggles[stateKey] and " ON" or " OFF")
+        Btn.TextColor3 = Toggles[stateKey] and Color3.fromRGB(238, 190, 45) or Color3.fromRGB(150, 150, 150)
+        UpdateIndicator(stateKey)
+        
+        if stateKey == "GhostFly" and not Toggles.GhostFly and LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Humanoid") then
+            LocalPlayer.Character:FindFirstChildOfClass("Humanoid").PlatformStand = false
+            Workspace.Gravity = 196.2 
+        end
+    end)
+    
+    MenuButtons[stateKey] = {
+        Button = Btn,
+        DisplayText = displayText
+    }
+    
+    return Btn
+end
+
+-- Clean highlights function helper
+local function ClearAllHighlights()
+    for _, player in pairs(Players:GetPlayers()) do
+        if player.Character then
+            local hl = player.Character:FindFirstChild("EnemyHighlight")
+            if hl then hl:Destroy() end
+        end
+    end
+end
+
+-- ==================== BUTTON LAYOUT ====================
+
+local ResetBtn = Instance.new("TextButton")
+ResetBtn.Size = UDim2.new(0, 216, 0, 38)
+ResetBtn.Position = UDim2.new(0, 12, 0, 45)
+ResetBtn.BackgroundColor3 = Color3.fromRGB(45, 30, 30) 
+ResetBtn.BorderSizePixel = 0
+ResetBtn.Text = "WARNING: RESET SETTINGS"
+ResetBtn.TextColor3 = Color3.fromRGB(255, 80, 80) 
+ResetBtn.TextSize = 13
+ResetBtn.Font = Enum.Font.SourceSansBold
+ResetBtn.Parent = MainFrame
+
+local ResetCorner = Instance.new("UICorner")
+ResetCorner.CornerRadius = UDim.new(0, 10)
+ResetCorner.Parent = ResetBtn
+
+ResetBtn.MouseButton1Click:Connect(function()
+    for key, _ in pairs(Toggles) do
+        Toggles[key] = false
+        UpdateIndicator(key)
+        
+        if MenuButtons[key] then
+            MenuButtons[key].Button.Text = MenuButtons[key].DisplayText .. " OFF"
+            MenuButtons[key].Button.TextColor3 = Color3.fromRGB(150, 150, 150)
+        end
+    end
+    
+    if LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Humanoid") then
+        local Hum = LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
+        Hum.PlatformStand = false
+        Hum.WalkSpeed = Settings.NormalWalkSpeed
+    end
+    Workspace.Gravity = 196.2
+    TracerContainer:ClearAllChildren()
+    ClearAllHighlights()
+    ManualTargetOverride = nil
+end)
+
+CreateMenuButton("Aim Assist", "aim assist", UDim2.new(0, 105, 0, 38), UDim2.new(0, 12, 0, 89))
+local SwitchTargetBtn = CreateMenuButton("Switch Target", "switch target", UDim2.new(0, 105, 0, 38), UDim2.new(0, 123, 0, 89))
+
+CreateMenuButton("Highlights", "highlights", UDim2.new(0, 105, 0, 38), UDim2.new(0, 12, 0, 133))
+CreateMenuButton("Line ESP", "line esp", UDim2.new(0, 105, 0, 38), UDim2.new(0, 123, 0, 133))
+
+CreateMenuButton("Fly", "Fly", UDim2.new(0, 105, 0, 38), UDim2.new(0, 12, 0, 177))
+CreateMenuButton("Ghost Fly", "GhostFly", UDim2.new(0, 105, 0, 38), UDim2.new(0, 123, 0, 177))
+
+CreateMenuButton("Anti Void", "AntiVoid", UDim2.new(0, 216, 0, 38), UDim2.new(0, 12, 0, 221))
+CreateMenuButton("Noclip", "Noclip", UDim2.new(0, 216, 0, 38), UDim2.new(0, 12, 0, 265))
+CreateMenuButton("CFrame Speed", "FlySpeed", UDim2.new(0, 216, 0, 38), UDim2.new(0, 12, 0, 309))
+CreateMenuButton("Walk Speed", "WalkSpeed", UDim2.new(0, 216, 0, 38), UDim2.new(0, 12, 0, 353))
+
+SwitchTargetBtn.MouseButton1Click:Connect(function()
+    if Toggles["switch target"] then
+        local Enemies = {}
+        for _, p in pairs(Players:GetPlayers()) do
+            if p ~= LocalPlayer and p.Character and p.Character:FindFirstChild("Head") then
+                table.insert(Enemies, p.Character.Head)
+            end
+        end
+        if #Enemies > 0 then
+            TargetIndex = (TargetIndex % #Enemies) + 1
+            ManualTargetOverride = Enemies[TargetIndex]
+        end
+    else
+        ManualTargetOverride = nil
+    end
+end)
+
+-- ==================== ENGINE HANDLERS ====================
+RunService.Stepped:Connect(function()
+    if Toggles.Noclip and LocalPlayer.Character then
+        for _, part in pairs(LocalPlayer.Character:GetDescendants()) do
+            if part:IsA("BasePart") then 
+                part.CanCollide = false 
+            end
+        end
+    end
+end)
+
+RunService.Heartbeat:Connect(function()
+    if not LocalPlayer.Character then return end
+    
+    local Char = LocalPlayer.Character
+    local Hum = Char:FindFirstChildOfClass("Humanoid")
+    local HRP = Char:FindFirstChild("HumanoidRootPart")
+    
+    if Hum and HRP then
+        -- Normal Fly & CFrame Speed
+        if Toggles.Fly and not Toggles.GhostFly then
+            HRP.Velocity = Vector3.zero
+            local CurrentFlySpeed = Toggles.FlySpeed and Settings.FastFlySpeed or Settings.NormalFlySpeed
+            if Hum.MoveDirection.Magnitude > 0 then
+                HRP.CFrame = HRP.CFrame + (Hum.MoveDirection * CurrentFlySpeed * 0.02)
+            end
+        end
+
+        -- Ghost Fly Fixed (Native Mobile Joystick Translation)
+        if Toggles.GhostFly then
+            Hum.PlatformStand = true
+            Workspace.Gravity = 0
+            
+            local moveVec = Hum.MoveDirection
+            
+            if UserInputService:IsKeyDown(Enum.KeyCode.Space) or Hum.Jump then 
+                moveVec = moveVec + Vector3.new(0, 1, 0)
+            end
+
+            if moveVec.Magnitude > 0 then
+                HRP.Velocity = moveVec.Unit * Settings.GhostFlySpeed
+            else
+                HRP.Velocity = Vector3.zero
+            end
+        end
+
+        -- Walkspeed 
+        if not Toggles.Fly and not Toggles.GhostFly then
+            Hum.WalkSpeed = Toggles.WalkSpeed and Settings.FastWalkSpeed or Settings.NormalWalkSpeed
+        end
+
+        -- AntiVoid 
+        if Toggles.AntiVoid then
+            if HRP.Position.Y < -50 then 
+                HRP.CFrame = CFrame.new(HRP.Position.X, 50, HRP.Position.Z)
+                HRP.Velocity = Vector3.zero
+            end
+        end
+    end
+
+    -- Aim Assist Engine Logic
+    if Toggles["aim assist"] then
+        local currentTarget = ManualTargetOverride
+        if not currentTarget or not currentTarget.Parent or not currentTarget.Parent:FindFirstChild("Humanoid") or currentTarget.Parent.Humanoid.Health <= 0 then
+            local closestTarget = nil
+            local maxDist = math.huge
+            local center = Vector2.new(Camera.ViewportSize.X / 2, Camera.ViewportSize.Y / 2)
+            
+            for _, p in pairs(Players:GetPlayers()) do
+                if p ~= LocalPlayer and p.Character and p.Character:FindFirstChild("Head") and p.Character:FindFirstChildOfClass("Humanoid") and p.Character:FindFirstChildOfClass("Humanoid").Health > 0 then
+                    local head = p.Character.Head
+                    local screenPos, onScreen = Camera:WorldToViewportPoint(head.Position)
+                    if onScreen then
+                        local dist = (Vector2.new(screenPos.X, screenPos.Y) - center).Magnitude
+                        if dist < maxDist then
+                            maxDist = dist
+                            closestTarget = head
+                        end
+                    end
+                end
+            end
+            currentTarget = closestTarget
+        end
+        
+        if currentTarget then
+            Camera.CFrame = CFrame.lookAt(Camera.CFrame.Position, currentTarget.Position)
+        end
+    end
+
+    -- Highlights Engine Logic
+    if Toggles.highlights then
+        for _, player in pairs(Players:GetPlayers()) do
+            if player ~= LocalPlayer and player.Character then
+                local char = player.Character
+                local hl = char:FindFirstChild("EnemyHighlight")
+                if not hl then
+                    hl = Instance.new("Highlight")
+                    hl.Name = "EnemyHighlight"
+                    hl.FillColor = Color3.fromRGB(238, 190, 45) 
+                    hl.OutlineColor = Color3.fromRGB(255, 255, 255)
+                    hl.FillTransparency = 0.4
+                    hl.OutlineTransparency = 0
+                    hl.Parent = char
+                end
+            end
+        end
+    else
+        ClearAllHighlights()
+    end
+
+    -- Line ESP Rendering
+    if Toggles["line esp"] then
+        local CenterScreen = Vector2.new(Camera.ViewportSize.X / 2, Camera.ViewportSize.Y / 2)
+        for _, player in pairs(Players:GetPlayers()) do
+            if player ~= LocalPlayer and player.Character and player.Character:FindFirstChild("HumanoidRootPart") then
+                local playerHRP = player.Character.HumanoidRootPart
+                local ScreenPos, OnScreen = Camera:WorldToViewportPoint(playerHRP.Position)
+                
+                local LineFrame = TracerContainer:FindFirstChild(player.Name)
+                if OnScreen then
+                    if not LineFrame then
+                        LineFrame = Instance.new("Frame")
+                        LineFrame.Name = player.Name
+                        LineFrame.BackgroundColor3 = Color3.fromRGB(238, 190, 45)
+                        LineFrame.BorderSizePixel = 0
+                        LineFrame.AnchorPoint = Vector2.new(0.5, 0.5)
+                        LineFrame.Parent = TracerContainer
+                    end
+                    local endPos = Vector2.new(ScreenPos.X, ScreenPos.Y)
+                    local Distance = (endPos - CenterScreen).Magnitude
+                    local Angle = math.atan2(endPos.Y - CenterScreen.Y, endPos.X - CenterScreen.X)
+
+                    LineFrame.Size = UDim2.new(0, Distance, 0, 2)
+                    LineFrame.Position = UDim2.new(0, (CenterScreen.X + endPos.X) / 2, 0, (CenterScreen.Y + endPos.Y) / 2)
+                    LineFrame.Rotation = math.deg(Angle)
+                    LineFrame.Visible = true
+                elseif LineFrame then
+                    LineFrame.Visible = false
+                end
+            end
+        end
+    else
+        TracerContainer:ClearAllChildren()
+    end
+end)
+
